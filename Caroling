@@ -1,0 +1,37 @@
+
+root = Path("/mnt/data/caroling-system")
+app_path = root / "src" / "App.jsx"
+src = app_path.read_text()
+
+src = src.replace('const units=Object.values(counts).reduce((a,b)=>a+b,0), fund=monthEarnings*0.5, savings=monthEarnings*0.5;',
+'''const units=Object.values(counts).reduce((a,b)=>a+b,0), fund=monthEarnings*0.5;
+  const savings=earnings.reduce((sum,item)=>sum+Number(item.amount),0)*0.5;''')
+
+src = src.replace('["overview","earnings","attendance","students"]',
+                  '["overview","earnings","students","attendance","payments","history"]')
+
+needle = '''    {activeTab==="students"&&<section className="panel"><h2>Manage students</h2>'''
+insert = '''    {activeTab==="payments"&&<section className="panel"><h2>Monthly student payments</h2><p className="muted">Estimated shares for {month}. Confirm and pay students outside the website; this page is a calculation record.</p>{payoutFinal.length?<div className="table-wrap"><table><thead><tr><th>Student</th><th>Attendance</th><th>Amount (RM)</th></tr></thead><tbody>{payoutFinal.map(s=><tr key={s.id}><td>{s.name}</td><td>{s.count}</td><td>{money(s.finalCents/100)}</td></tr>)}</tbody></table></div>:<p className="muted">No student shares yet. Record earnings and attendance first.</p>}<div className="history-row"><strong>Student fund</strong><strong>{money(fund)}</strong></div></section>}
+    {activeTab==="history"&&<section className="panel"><h2>Monthly history · {month}</h2><h3>Earnings</h3>{earnings.filter(x=>x.received_on?.startsWith(month)).length?earnings.filter(x=>x.received_on?.startsWith(month)).map(x=><div className="history-row" key={x.id}><span>{x.received_on} · {x.note||"Earnings"}</span><strong>{money(x.amount)}</strong></div>):<p className="muted">No earnings recorded.</p>}<h3>Attendance</h3>{monthSessions.length?monthSessions.map(s=><div className="history-row" key={s.id}><span>{s.session_date} · {s.note||"Caroling session"}</span><strong>{s.attendance?.length||0} present</strong></div>):<p className="muted">No attendance sessions recorded.</p>}<h3>Payment calculation</h3>{payoutFinal.map(s=><div className="history-row" key={s.id}><span>{s.name} · {s.count} attendance</span><strong>{money(s.finalCents/100)}</strong></div>)}</section>}
+    {activeTab==="students"&&<section className="panel"><h2>Manage students</h2>'''
+if needle not in src:
+    raise RuntimeError("Could not find insertion point in App.jsx")
+src = src.replace(needle, insert)
+app_path.write_text(src)
+
+readme = root / "README.md"
+r = readme.read_text()
+r = r.replace("- Monthly calculation: 50% savings, 50% student distribution.",
+              "- Monthly calculation: 50% of each month's earnings goes to that month's student fund; 50% is added to cumulative savings.")
+r = r.replace("- Student share = attendance count / all attendance units × student fund.",
+              "- Student share = attendance count / all attendance units × that month's student fund.\n- Payments and history views for monthly review.")
+r = r.replace("The selected month controls both earnings and attendance used in the estimate.",
+              "The selected month controls earnings and attendance used in that month's student-fund estimate. Savings are cumulative: half of all recorded earnings across every month.")
+readme.write_text(r)
+
+zip_path = Path("/mnt/data/caroling-attendance-system-updated.zip")
+with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+    for p in root.rglob("*"):
+        if p.is_file():
+            z.write(p, p.relative_to(root.parent))
+print(f"Updated project created: {zip_path}")
